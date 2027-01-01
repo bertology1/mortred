@@ -45,6 +45,7 @@ function PrivacyText({ close }: { close?(): void }) {
       <Card first>
         <div>Game Atlas doesn't collect your data. There's no account, analytics or tracking, and your play and device stats stay on this device.</div>
         <div>Non-Steam games stay on it too: their names and numbers are never sent anywhere.</div>
+        <div>Screen colour only tells SteamOS which colours to show. It never looks at what's on your screen.</div>
         <div>To show games, sales and updates, it connects to Steam and GitHub. Your public wishlist is looked up by your Steam account number.</div>
       </Card>
       <Card action="Open" onActivate={read}>

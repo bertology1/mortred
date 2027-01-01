@@ -36,6 +36,9 @@ Steam's, for Steam games and the non-Steam games added to Steam. It adds a For Y
   (`/sys/class/drm`, while our pages or the panel are open). It reads
   `/sys/class/power_supply`, on battery and while a game runs only, every 30 seconds, and keeps 30 days in Decky's settings folder for this
   plugin (`power.json`). `src/device.ts` talks to it, `src/YourDevice.tsx` shows it. `src/sessions.ts` keeps the play time by day.
+- `main.py` also changes the screen's colours, when the player turns that on (`src/colour.ts`, `src/ScreenColour.tsx`): it writes a colour table and hands it to
+  gamescope with `gamescopectl set_look`, for the normal picture only. Every 5 seconds it looks whether gamescope was started again or the device slept, and then gives it again.
+  `unset_look` takes it back: when switched off, and when the plugin stops. While it's off, gamescope isn't touched.
 - No root. It contacts GitHub, to look for a newer version (`src/updates.ts`): at most once a day by itself, never while a game runs; Decky
   does the installing, after asking. And Steam's public news (`src/news.ts`), with a game's number only.
   And Steam's open web API (`src/shop.ts`), without a key: the account's number for its public wishlist, and the country for prices,

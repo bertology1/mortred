@@ -1,6 +1,6 @@
 # Game Atlas privacy policy
 
-*Last updated: 30 December 2026*
+*Last updated: 1 January 2027*
 
 ## Game Atlas for SteamOS
 
@@ -17,6 +17,8 @@ tracking and no crash reporting. It never asks for a password, and doesn't use y
   game and day are kept for 30 days. It also reads the battery's health and charge cycles, and the free space on the
   internal storage and SD card.
 - **Screen in use:** whether it's the device's own or an external display, for the tile size. Only while Game Atlas shows.
+- **Screen colour:** if you turn it on, it tells SteamOS which colours to show, and looks every few seconds whether that is
+  still set. It doesn't look at what is on the screen. Turning it off, or removing the plugin, brings back the normal colours.
 - **Your choices:** the settings, the games you marked "Not for me", and the games you hid from Home with the library
   folder each is in.
 - **Copies, so pages show at once and offline:** game descriptions, logos and store artwork (at most about 100 MB), game

@@ -1,8 +1,8 @@
 """The part of Game Atlas that reads the device: what the battery gives while a game runs, its health, free space, and
-which screen is in use.
+which screen is in use. And the one that changes something: the screen's colours, while the player has that on.
 
-It only reads, needs no root, and sends nothing anywhere. While no game runs it only answers when asked; while one does, it takes one
-reading every 30 seconds, on battery only.
+It needs no root, and sends nothing anywhere. While no game runs it only answers when asked; while one does, it takes one
+reading every 30 seconds, on battery only. While the colours are changed, it looks every 5 seconds whether they have to be set again.
 """
 import asyncio
 import json
@@ -22,6 +22,10 @@ EVERY = 30  # seconds
 SAVE_AFTER = 10  # readings
 KEEP_DAYS = 30
 ENOUGH = 30 * 60  # seconds, before a game is listed
+RUNTIME = "/run/user"
+LOOK_AGAIN = 5  # seconds
+GRID = 33  # colours a side in the table gamescope gets
+LUMA = (0.2126, 0.7152, 0.0722)
 
 
 def word(*path):
@@ -234,7 +238,174 @@ class Recorder:
 recorder = Recorder()
 
 
+def table(saturation, contrast):
+    """A .cube file, red changing fastest: what each colour becomes. Both in percent, 100 changes nothing."""
+    s, c = saturation / 100, contrast / 100
+    steps = [i / (GRID - 1) for i in range(GRID)]
+    lines = [f"LUT_3D_SIZE {GRID}"]
+    for b in steps:
+        for g in steps:
+            for r in steps:
+                grey = LUMA[0] * r + LUMA[1] * g + LUMA[2] * b
+                lines.append(" ".join(f"{min(1, max(0, (grey + (v - grey) * s - 0.5) * c + 0.5)):.5f}" for v in (r, g, b)))
+    return "\n".join(lines) + "\n"
+
+
+class Colours:
+    """Gives gamescope, which draws the whole screen in Gaming Mode, a table of colours. It's for the normal picture only, not for HDR. While
+    it's off, gamescope isn't touched."""
+
+    def __init__(self):
+        self.want = None  # (saturation, contrast)
+        self.given = False  # gamescope has our table
+        self.seen = None
+        self.task = None
+        self.lock = asyncio.Lock()
+        self.report = "off"
+
+    def file(self):
+        return os.path.join(decky.DECKY_PLUGIN_RUNTIME_DIR, "screen.cube")
+
+    def sessions(self):
+        """Where gamescope listens, the one that draws the screen first: one started for a game gets a higher number."""
+        folder = os.path.join(RUNTIME, str(os.stat(decky.DECKY_USER_HOME).st_uid))
+        try:
+            names = [n for n in os.listdir(folder) if re.fullmatch(r"gamescope-\d+", n)]
+        except OSError:
+            names = []
+        return folder, sorted(names, key=lambda n: int(n.split("-")[1]))
+
+    def state(self):
+        """Another one: gamescope was started again."""
+        folder, names = self.sessions()
+        found = []
+        for n in names:
+            try:
+                s = os.stat(os.path.join(folder, n))
+                found.append((n, s.st_ino, s.st_ctime_ns))
+            except OSError:
+                pass
+        return found
+
+    async def tell(self, *words):
+        folder, names = self.sessions()
+        if not names:
+            self.report = "gamescope isn't running"
+            return False
+        env = {k: v for k, v in os.environ.items() if k not in ("LD_LIBRARY_PATH", "LD_PRELOAD")}  # Decky's own libraries don't fit it
+        env["PATH"] = env.get("PATH", "") + ":/usr/bin:/usr/local/bin"
+        program = shutil.which("gamescopectl", path=env["PATH"])
+        if not program:
+            self.report = "no gamescopectl"
+            return False
+        for name in names:
+            env.update(XDG_RUNTIME_DIR=folder, GAMESCOPE_WAYLAND_DISPLAY=name)
+            process = None
+            try:
+                process = await asyncio.create_subprocess_exec(program, *words, env=env, stdin=asyncio.subprocess.DEVNULL,
+                                                               stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+                said, _ = await asyncio.wait_for(process.communicate(), 3)
+                if process.returncode == 0:
+                    self.report = f"{words[0]} on {name}"
+                    return True
+                self.report = f"{words[0]} on {name}: {process.returncode} {said.decode(errors='replace').strip()[:200]}"
+            except asyncio.TimeoutError:
+                process.kill()
+                await process.wait()
+                self.report = f"{words[0]} on {name}: no answer"
+            except OSError as e:
+                self.report = f"{words[0]}: {e}"
+        return False
+
+    async def give(self):
+        """Call it with the lock."""
+        if self.want in (None, (100, 100)):
+            if not self.given:
+                self.report = "off" if self.want is None else "on, nothing to change"
+                return True
+            self.given = not await self.tell("unset_look")
+            if not self.given:
+                self.forget()
+            return not self.given
+        self.seen = self.state()
+        try:
+            os.makedirs(os.path.dirname(self.file()), exist_ok=True)
+            with open(self.file() + ".new", "w", encoding="utf-8") as f:
+                f.write(table(*self.want))
+            os.replace(self.file() + ".new", self.file())
+        except OSError as e:
+            self.report = f"screen.cube: {e}"
+            return False
+        try:
+            done = await self.tell("set_look", self.file())
+        except asyncio.CancelledError:
+            self.given = True  # it may have it
+            raise
+        self.given = self.given or done
+        if not done:
+            self.seen = None  # again at the next look
+        return done
+
+    def forget(self):
+        try:
+            os.remove(self.file())
+        except OSError:
+            pass
+
+    async def set(self, on, saturation, contrast):
+        self.want = (min(200, max(50, int(saturation))), min(120, max(80, int(contrast)))) if on else None
+        async with self.lock:  # the last one asked for wins
+            done = await self.give()
+        if on and not self.task:
+            self.task = asyncio.create_task(self.follow())
+        elif not on:
+            await self.stop()
+        return {"ok": done, "report": self.report}
+
+    async def follow(self):
+        """A restart of gamescope loses the table; after sleep it's given again to be sure."""
+        mono, boot = clocks()
+        while True:
+            await asyncio.sleep(LOOK_AGAIN)
+            before, (mono, boot) = (mono, boot), clocks()
+            slept = (boot - before[1]) - (mono - before[0]) > 1
+            try:
+                async with self.lock:
+                    if self.want not in (None, (100, 100)) and (slept or self.state() != self.seen):
+                        await self.give()
+            except Exception as e:
+                decky.logger.error("colours: %s", e)
+
+    async def stop(self):
+        task, self.task = self.task, None
+        if task:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    async def left(self):
+        """The table is still there when we were stopped without a chance to take it back."""
+        async with self.lock:
+            if os.path.exists(self.file()) and not self.given:
+                await self.tell("unset_look")
+                self.forget()
+
+    async def end(self):
+        await self.stop()
+        self.want = None
+        async with self.lock:
+            await self.give()
+
+
+colours = Colours()
+
+
 class Plugin:
+    async def _main(self):
+        await colours.left()
+
+    async def colours(self, on, saturation, contrast):
+        return await colours.set(on, saturation, contrast)
+
     async def playing(self, appid):
         await recorder.play(int(appid or 0))
 
@@ -250,3 +421,4 @@ class Plugin:
 
     async def _unload(self):
         await recorder.stop()
+        await colours.end()

@@ -1,6 +1,9 @@
 <!-- What players can see changed, for the panel and the release pages. README.md says how to add to it. -->
 
 ## Next
+- New: Screen colour in the panel: saturation up to 200% and contrast, for the whole screen, also over a running game. It adds to Steam's own display colours, and is off until you turn it on
+
+## 1.1.22 · 2027-01-01
 - New: Non-Steam games you added to Steam show on Home and in the Library, among your Steam games. One without artwork gets a card with its name
 - New: Hide from Home, in a game's ☰ menu, keeps a game off Home and For You. It stays in the Library
 - New: Hidden games in the panel lists them, to show one or all of them again

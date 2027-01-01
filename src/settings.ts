@@ -16,6 +16,12 @@ export interface NotForMe { appid: number; tags: number[] }
 /** A game kept off Home and For You, and the library folder it's in, to tell an uninstall from an SD card that's out. */
 export interface OffHome { appid: number; folder?: string }
 
+/** The whole screen's, in percent; 100 is as it comes. */
+export interface ScreenColour { on: boolean; saturation: number; contrast: number }
+export const SATURATION = { min: 50, max: 200 };
+export const CONTRAST = { min: 80, max: 120 };
+const percent = (v: any, { min, max }: { min: number; max: number }): number => (Number.isInteger(v) && v >= min && v <= max ? v : 100);
+
 /** What the player chose in Quick Access. Kept in Steam's own storage, so an update of the plugin keeps it. */
 export interface Settings {
   motion: boolean;
@@ -35,10 +41,11 @@ export interface Settings {
   tabs: Tabs;
   hidden: NotForMe[];
   offHome: OffHome[];
+  colour: ScreenColour;
 }
 
 export const TEXT_SIZES = [100, 125, 150];
-const DEFAULTS: Settings = { motion: true, font: 'bitcount', text: 100, layout: 'shelf', square: false, tiles: 'large', tilesOut: 'medium', beta: false, accent: 'violet', tabs: readTabs(null), hidden: [], offHome: [] };
+const DEFAULTS: Settings = { motion: true, font: 'bitcount', text: 100, layout: 'shelf', square: false, tiles: 'large', tilesOut: 'medium', beta: false, accent: 'violet', tabs: readTabs(null), hidden: [], offHome: [], colour: { on: false, saturation: 100, contrast: 100 } };
 const after = <T,>(list: T[], now: T): T => list[(list.indexOf(now) + 1) % list.length];
 
 export class SettingsStore {
@@ -61,6 +68,7 @@ export class SettingsStore {
       tilesOut: TILE_SIZES.some(([id]) => id === s.tilesOut) ? s.tilesOut : DEFAULTS.tilesOut,
       accent: ACCENTS.some((a) => a.id === s.accent) ? s.accent : DEFAULTS.accent,
       tabs: readTabs(s.tabs),
+      colour: { on: s.colour?.on === true, saturation: percent(s.colour?.saturation, SATURATION), contrast: percent(s.colour?.contrast, CONTRAST) },
       hidden: (Array.isArray(s.hidden) ? s.hidden : []).filter((h: any) => Number.isInteger(h?.appid) && Array.isArray(h.tags)),
       offHome: (Array.isArray(s.offHome) ? s.offHome : []).filter((h: any) => Number.isInteger(h?.appid))
         .map((h: any) => ({ appid: h.appid, ...(typeof h.folder === 'string' && { folder: h.folder }) })),

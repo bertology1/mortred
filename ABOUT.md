@@ -8,6 +8,8 @@ Steam games and the non-Steam games you added to Steam; For You is about your St
 - **Library** with your games by their artwork.
 - **For You** with three tabs. **Deals**: Steam's sales and your wishlist. **Buzz**: what's trending, played most and selling best on
   Steam. **You**: games you own but haven't played, the newest first, games you might like, your play and your device's health.
+- **Screen colour** in the panel: more or less saturation and contrast for the whole screen, games included. Off at first. HDR games
+  aren't affected.
 - A sidebar to Home, Library, For You, the store, downloads, settings and your profile, with the network, battery and time on top.
 
 ## Install (SteamOS or Bazzite, with Decky Loader)

@@ -10,7 +10,7 @@ import unittest
 
 root = tempfile.mkdtemp()
 import logging
-sys.modules["decky"] = types.SimpleNamespace(DECKY_PLUGIN_SETTINGS_DIR=os.path.join(root, "settings"), DECKY_USER_HOME=root, logger=logging.getLogger("t"))
+sys.modules["decky"] = types.SimpleNamespace(DECKY_PLUGIN_SETTINGS_DIR=os.path.join(root, "settings"), DECKY_PLUGIN_RUNTIME_DIR=os.path.join(root, "runtime"), DECKY_USER_HOME=root, logger=logging.getLogger("t"))
 logging.disable(logging.CRITICAL)
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -151,6 +151,127 @@ class Case(unittest.TestCase):
         self.assertEqual((told["games"], told["battery"], told["sd"]), ([], None, None))
         self.assertGreater(told["internal"]["free"], 0)
         json.dumps(told)
+
+    def gamescope(self, *names, fails=""):
+        """Sockets, and a gamescopectl that writes down what it's told. It fails on the one named in `fails`."""
+        main.RUNTIME = os.path.join(self.dir, "run")
+        main.colours = main.Colours()
+        main.LOOK_AGAIN = 0.05
+        folder = f"run/{os.getuid()}"
+        for n in names:
+            self.write(f"{folder}/{n}", "")
+        self.write("bin/gamescopectl", f"""#!/bin/sh
+[ -n "$LD_LIBRARY_PATH" ] && exit 9
+[ "$XDG_RUNTIME_DIR" = "{self.dir}/{folder}" ] || exit 8
+[ "$GAMESCOPE_WAYLAND_DISPLAY" = "{fails}" ] && echo "no such one" && exit 1
+echo "$GAMESCOPE_WAYLAND_DISPLAY $1" >> {self.dir}/told""")
+        os.chmod(os.path.join(self.dir, "bin/gamescopectl"), 0o755)
+        was = {k: os.environ.get(k) for k in ("PATH", "LD_LIBRARY_PATH")}
+        os.environ.update(PATH=os.path.join(self.dir, "bin") + ":" + os.environ["PATH"], LD_LIBRARY_PATH="/decky")
+        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v) for k, v in was.items()])
+        return os.path.join(self.dir, folder)
+
+    def told(self):
+        path = os.path.join(self.dir, "told")
+        if not os.path.exists(path):
+            return []
+        with open(path) as f:
+            return f.read().splitlines()
+
+    def test_colour_table(self):
+        def rows(s, c):
+            lines = main.table(s, c).splitlines()
+            self.assertEqual(lines[0], f"LUT_3D_SIZE {main.GRID}")
+            self.assertEqual(len(lines), 1 + main.GRID ** 3)
+            return [tuple(map(float, line.split())) for line in lines[1:]]
+        last, middle = main.GRID - 1, main.GRID // 2
+
+        def at(r, g, b):
+            return r + main.GRID * (g + main.GRID * b)
+
+        def gap(c):
+            return max(c) - min(c)
+        same, rich, plain, strong = rows(100, 100), rows(200, 100), rows(50, 100), rows(100, 120)
+        self.assertEqual([same[0], same[last], same[-1]], [(0, 0, 0), (1, 0, 0), (1, 1, 1)])  # red first
+        for t in (rich, plain, strong):  # greys stay grey
+            self.assertEqual([t[0], t[at(middle, middle, middle)], t[-1]], [(0, 0, 0), (0.5, 0.5, 0.5), (1, 1, 1)])
+        spot = at(middle + 4, middle, middle - 4)
+        self.assertAlmostEqual(gap(rich[spot]), 2 * gap(same[spot]), 4)
+        self.assertAlmostEqual(gap(plain[spot]), gap(same[spot]) / 2, 4)
+        self.assertLess(strong[at(8, 8, 8)][0], same[at(8, 8, 8)][0])
+
+    def test_colours_untouched_while_off(self):
+        self.gamescope("gamescope-0")
+
+        async def run():
+            plugin = main.Plugin()
+            await plugin._main()
+            self.assertTrue((await plugin.colours(False, 150, 100))["ok"])
+            self.assertTrue((await plugin.colours(True, 100, 100))["ok"])
+            await plugin._unload()
+        asyncio.run(run())
+        self.assertEqual(self.told(), [])
+
+    def test_colours_given_again_and_taken_back(self):
+        folder = self.gamescope("gamescope-0", "gamescope-0.lock", "gamescope-1")
+
+        async def run():
+            plugin = main.Plugin()
+            self.assertTrue((await plugin.colours(True, 150, 110))["ok"])
+            await asyncio.sleep(0.3)
+            self.assertEqual(self.told(), ["gamescope-0 set_look"])  # once, and not the game's own
+            os.rename(os.path.join(folder, "gamescope-0"), os.path.join(folder, "old"))
+            self.write(f"run/{os.getuid()}/gamescope-0", "")  # started again
+            await asyncio.sleep(0.3)
+            self.assertEqual(self.told(), ["gamescope-0 set_look"] * 2)
+            await plugin.colours(True, 100, 100)
+            self.assertEqual(self.told()[2:], ["gamescope-0 unset_look"])
+            await plugin.colours(True, 120, 100)
+            await plugin._unload()
+            self.assertEqual(self.told()[3:], ["gamescope-0 set_look", "gamescope-0 unset_look"])
+            self.assertFalse(os.path.exists(main.colours.file()))
+            self.assertIsNone(main.colours.task)
+        asyncio.run(run())
+
+    def test_colours_after_sleep(self):
+        self.gamescope("gamescope-0")
+        real, slept = main.clocks, [0]
+        main.clocks = lambda: (real()[0], real()[1] + slept[0])
+        self.addCleanup(setattr, main, "clocks", real)
+
+        async def run():
+            await main.colours.set(True, 150, 100)
+            await asyncio.sleep(0.1)
+            slept[0] = 60
+            await asyncio.sleep(0.3)
+            await main.colours.stop()
+        asyncio.run(run())
+        self.assertEqual(self.told(), ["gamescope-0 set_look"] * 2)
+
+    def test_colours_after_a_crash(self):
+        self.gamescope("gamescope-0")
+
+        async def run():
+            await main.colours.set(True, 150, 100)
+            await main.colours.stop()
+            main.colours = main.Colours()
+            await main.Plugin()._main()
+        asyncio.run(run())
+        self.assertEqual(self.told(), ["gamescope-0 set_look", "gamescope-0 unset_look"])
+
+    def test_colours_not_taken(self):
+        self.gamescope("gamescope-0", fails="gamescope-0")
+
+        async def run():
+            plugin = main.Plugin()
+            r = await plugin.colours(True, 150, 100)
+            self.assertFalse(r["ok"])
+            self.assertIn("no such one", r["report"])
+            self.write(f"run/{os.getuid()}/gamescope-1", "")  # one that doesn't answer is passed over
+            await asyncio.sleep(0.3)
+            self.assertEqual(self.told(), ["gamescope-1 set_look"])
+            await plugin._unload()
+        asyncio.run(run())
 
 
 unittest.main(verbosity=0)

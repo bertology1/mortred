@@ -6,6 +6,7 @@ import { artReport } from './art';
 import { viewReport } from './Atlas';
 import { askDevice, deviceReport, screenReport, useExternal } from './device';
 import { homeChoiceReport, menuReport } from './gameMenu';
+import { colourReport } from './colour';
 import type { Health } from './health';
 import { HiddenGames } from './HiddenGames';
 import { logoReport } from './logo';
@@ -13,6 +14,7 @@ import { barFound, PREFERRED_CHILD, Press, useLive, useSettings, useStyle } from
 import { newsReport } from './news';
 import { Privacy, WhatsNew } from './Notes';
 import { played, sessionsReport } from './sessions';
+import { ScreenColour } from './ScreenColour';
 import { SidebarTabs } from './SidebarTabs';
 import { LAYOUTS, settings, SettingsStore, TILE_SIZES } from './settings';
 import { shopReport, wishlistShared } from './shop';
@@ -124,7 +126,7 @@ export function Panel({ screens, forYou, updates }: { screens: ScreenSwitch[]; f
   // For us, not for the player: in Steam's console, when something changes.
   const logged = useRef('');
   useEffect(() => {
-    const line = `bottom bar ${barFound()}; changed by other plugins: ${screens.map((s) => `${s.health.screen} ${s.status.others ?? 0}`).join(', ')}; update check: ${updates.report}; game menu: ${menuReport}; hide from Home: ${homeChoiceReport()}; non-Steam: ${nonSteamReport()}; news: ${newsReport()}; last session: ${sessionsReport()}; power: ${deviceReport()}; swipe: ${swipeReport()}; views: ${viewReport()}; store: ${shopReport()}; kept: ${artReport()}; downloads: ${downloadsReport()}; uninstall: ${uninstallReport}; logo: ${logoReport()}; screen: ${screenReport()}`;
+    const line = `bottom bar ${barFound()}; changed by other plugins: ${screens.map((s) => `${s.health.screen} ${s.status.others ?? 0}`).join(', ')}; update check: ${updates.report}; game menu: ${menuReport}; hide from Home: ${homeChoiceReport()}; non-Steam: ${nonSteamReport()}; news: ${newsReport()}; last session: ${sessionsReport()}; power: ${deviceReport()}; swipe: ${swipeReport()}; views: ${viewReport()}; store: ${shopReport()}; kept: ${artReport()}; downloads: ${downloadsReport()}; uninstall: ${uninstallReport}; logo: ${logoReport()}; screen: ${screenReport()}; colours: ${colourReport()}`;
     if (line !== logged.current) console.info('[Game Atlas]', logged.current = line);
   });
   if (!panelReady()) return <div style={{ padding: 16 }}>{version}<br />Steam's own screens are showing: this version of Steam draws panels in another way.</div>;
@@ -163,6 +165,7 @@ export function Panel({ screens, forYou, updates }: { screens: ScreenSwitch[]; f
         </PanelSectionRow>
         <AccentRow />
       </PanelSection>
+      <ScreenColour />
       <UpdateRows updates={updates} />
       <PanelSection title="About">
         <WhatsNew />

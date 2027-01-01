@@ -46,6 +46,7 @@ globalThis.DFL = {
   ModalRoot: ({ children }) => h('div', { id: 'window' }, children),
   showModal: (m) => { if (steam.noWindows) throw new Error('none'); const el = document.body.appendChild(document.createElement('div')); const root = createRoot(el); const close = () => { root.unmount(); el.remove(); }; steam.close = () => act(close); root.render(React.cloneElement(m, { closeModal: close })); },
   ToggleField: ({ label, checked, onChange }) => h('input', { type: 'checkbox', 'aria-label': label, checked, onChange: () => onChange(!checked) }),
+  SliderField: ({ label, value, min, max, step, onChange, notchLabels }) => h('input', { type: 'range', 'aria-label': label, value, min, max, step, 'data-marks': notchLabels.map((n) => n.label).join(' '), onChange: () => {}, ref: (el) => { if (el) el.slide = onChange; } }),
   ButtonItem: ({ label, description, children, onClick, disabled, layout }) => h('div', { 'data-layout': layout ?? 'inline' }, label, h('button', { onClick, disabled }, children), description),
 };
 

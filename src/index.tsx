@@ -2,6 +2,7 @@ import { definePlugin, routerHook } from '@decky/api';
 import { isValidElement, type ComponentType } from 'react';
 import pkg from '../package.json';
 import { keepDetails } from './details';
+import { followColour } from './colour';
 import { followPlaying } from './device';
 import { healths, Home, Library } from './Atlas';
 import { Health } from './health';
@@ -60,6 +61,7 @@ export default definePlugin(() => {
   const unfollow = followSteam();
   const unrecord = followSessions(gameRunning.get);
   const untell = followPlaying();
+  const uncolour = followColour();
   const screens = [replace('/library/home', 'Home', Home, homeStatus), replace('/library', 'Library', Library, libraryStatus)];
   // For You has no page of Steam's: it's a view of the others, there while either of them is ours.
   const forYou = new Health({ read: () => null, write() {} }, 'For You');
@@ -86,6 +88,7 @@ export default definePlugin(() => {
       close();
       unrecord();
       untell();
+      uncolour(); // main.py brings back the normal colours as it stops
       unfollow();
       forYou.unload();
       screens.forEach((s) => s.unload());
